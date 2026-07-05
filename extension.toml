@@ -8,6 +8,8 @@ repository = "https://github.com/wannebetheshy/realtime-stt-zed"
 
 languages = ["languages/Stt"]
 
+[context_servers.realtime-stt]
+
 [language_servers.realtime-stt-server]
 name = "Realtime STT Server"
 language = "Stt"

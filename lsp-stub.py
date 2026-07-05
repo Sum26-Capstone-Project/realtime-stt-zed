@@ -1,45 +1,52 @@
 #!/usr/bin/env python3
-"""Minimal LSP stub that starts the STT HTTP server and keeps Zed's LSP slot alive."""
+"""Minimal LSP stub that starts the voice servers and keeps Zed's LSP slot alive."""
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import signal
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 from typing import Any
 
+_server_stopped = False
 
-HEALTH_URL = "http://127.0.0.1:8765/health"
-LOGFILE = "/tmp/realtime-stt.log"
+
+def stop_server() -> None:
+    global _server_stopped
+    if _server_stopped:
+        return
+    _server_stopped = True
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    stop_script = os.path.join(script_dir, "stop-server.sh")
+    subprocess.run(
+        ["bash", stop_script],
+        check=False,
+    )
+
+
+def register_shutdown_handlers() -> None:
+    atexit.register(stop_server)
+
+    def handle_signal(_signum: int, _frame: object | None) -> None:
+        stop_server()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
 
 
 def ensure_server_running() -> None:
-    try:
-        with urllib.request.urlopen(HEALTH_URL, timeout=1) as response:
-            if response.status == 200:
-                print("[realtime-stt] server already running", file=sys.stderr)
-                return
-    except (urllib.error.URLError, TimeoutError, OSError):
-        pass
-
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    server_dir = os.path.join(script_dir, "server")
-    venv_dir = os.path.join(server_dir, ".venv")
-    settings_path = os.path.join(server_dir, "settings.yaml")
-
-    print(f"[realtime-stt] starting server, logs: {LOGFILE}", file=sys.stderr)
-    command = (
-        f'cd "{server_dir}" && '
-        f'VENV_DIR="{venv_dir}" SETTINGS_PATH="{settings_path}" bash setup.sh'
-    )
+    start_script = os.path.join(script_dir, "start-server.sh")
     subprocess.Popen(
-        ["bash", "-c", command],
-        stdout=open(LOGFILE, "a", encoding="utf-8"),
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
+        ["bash", start_script],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
@@ -102,14 +109,18 @@ def handle_message(message: dict[str, Any]) -> bool:
 
 
 def main() -> None:
+    register_shutdown_handlers()
     ensure_server_running()
 
-    while True:
-        message = read_message()
-        if message is None:
-            break
-        if not handle_message(message):
-            break
+    try:
+        while True:
+            message = read_message()
+            if message is None:
+                break
+            if not handle_message(message):
+                break
+    finally:
+        stop_server()
 
 
 if __name__ == "__main__":
